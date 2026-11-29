@@ -584,8 +584,11 @@ void DefaultTouchHandler::checkState() {
     }
     else if (onLongPress) {
         std::lock_guard<std::recursive_mutex> lock(listenerMutex);
+        // Hit-test where the touch went down, not where it has drifted to: the state is still
+        // ONE_FINGER_DOWN, i.e. the touch has stayed within clickDistancePx of touchStartPosition,
+        // and a few pixels of drift must not make a (marker) hit test miss. Same space as touchPosition.
         for (auto &[index, listener]: listeners) {
-            if (listener->onLongPress(touchPosition)) {
+            if (listener->onLongPress(touchStartPosition)) {
                 break;
             }
         }
