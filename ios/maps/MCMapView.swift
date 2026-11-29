@@ -45,8 +45,6 @@
             private var pan: UIPanGestureRecognizer!
         #elseif canImport(AppKit) && !canImport(UIKit)
             private var magnificationGestureRecognizer: NSMagnificationGestureRecognizer!
-            private var panGestureRecognizer: NSPanGestureRecognizer!
-            private var clickGestureRecognizer: NSClickGestureRecognizer!
         #endif
 
         public weak var sizeDelegate: MCMapSizeDelegate?
@@ -203,19 +201,10 @@
                 )
                 addGestureRecognizer(magnificationGestureRecognizer)
 
-                panGestureRecognizer = NSPanGestureRecognizer(
-                    target: self,
-                    action: #selector(macPanned)
-                )
-                addGestureRecognizer(panGestureRecognizer)
-
-                clickGestureRecognizer = NSClickGestureRecognizer(
-                    target: self,
-                    action: #selector(clicked)
-                )
-                clickGestureRecognizer.buttonMask = 0x1
-                clickGestureRecognizer.numberOfClicksRequired = 1
-                addGestureRecognizer(clickGestureRecognizer)
+                // Clicks, double clicks, long presses and drags are driven by the raw left-button
+                // mouse events forwarded in mouseDown(with:)/mouseDragged(with:)/mouseUp(with:),
+                // as on iOS: the engine's touch handler confirms clicks itself after its double-tap
+                // timeout, so a click or pan gesture recognizer would compete with that state machine.
             #endif
         }
 
@@ -648,14 +637,19 @@
                 touchHandler.handleMagnification(magnificationGestureRecognizer: gestureRecognizer)
             }
 
-            @objc func macPanned(_ gestureRecognizer: NSPanGestureRecognizer) {
-                touchHandler.handlePan(panGestureRecognizer: gestureRecognizer)
+            open override func mouseDown(with event: NSEvent) {
+                super.mouseDown(with: event)
+                touchHandler.handleMouseDown(point: convert(event.locationInWindow, from: nil))
             }
 
-            @objc func clicked(_ gestureRecognizer: NSClickGestureRecognizer) {
-                guard gestureRecognizer.state == .ended else { return }
-                let point = gestureRecognizer.location(in: self)
-                touchHandler.handleClick(point: point)
+            open override func mouseDragged(with event: NSEvent) {
+                super.mouseDragged(with: event)
+                touchHandler.handleMouseDragged(point: convert(event.locationInWindow, from: nil))
+            }
+
+            open override func mouseUp(with event: NSEvent) {
+                super.mouseUp(with: event)
+                touchHandler.handleMouseUp(point: convert(event.locationInWindow, from: nil))
             }
 
             open override func scrollWheel(with event: NSEvent) {
