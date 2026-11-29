@@ -182,36 +182,44 @@ open class MCMapViewTouchHandler: NSObject {
             }
         }
     #elseif canImport(AppKit) && !canImport(UIKit)
+        /// Location (in the map view's coordinate space, top-left origin, see `normalizedMapPoint`)
+        /// of the left-button press currently being forwarded to the engine; nil while no press is in progress.
+        private var mousePressLocation: CGPoint?
+
         func cancelAllTouches() {
-            // No touch tracking state on macOS gesture recognizers.
+            // Ends a forwarded press whose mouse-up can no longer arrive (e.g. the view is leaving
+            // its window), the same way `touchUp(activeTouches)` ends active touches on iOS.
+            guard let touchHandler, let mapView, let location = mousePressLocation else { return }
+            mousePressLocation = nil
+            touchHandler.onTouchEvent([location].asMCTouchEvent(scale: contentScale(for: mapView), action: .UP))
+        }
+
+        private func contentScale(for mapView: MCPlatformView) -> Float {
+            Float(MCDisplayMetrics.nativeScale(for: mapView as? MTKView))
         }
 
         private func normalizedMapPoint(_ point: CGPoint, in mapView: MCPlatformView) -> CGPoint {
             CGPoint(x: point.x, y: mapView.bounds.height - point.y)
         }
 
-        func handlePan(panGestureRecognizer: NSPanGestureRecognizer) {
+        func handleMouseDown(point: CGPoint) {
             guard let touchHandler, let mapView else { return }
+            let location = normalizedMapPoint(point, in: mapView)
+            mousePressLocation = location
+            touchHandler.onTouchEvent([location].asMCTouchEvent(scale: contentScale(for: mapView), action: .DOWN))
+        }
 
-            let contentScale = Float(MCDisplayMetrics.nativeScale(for: mapView as? MTKView))
-            let touches = [normalizedMapPoint(panGestureRecognizer.location(in: mapView), in: mapView)]
+        func handleMouseDragged(point: CGPoint) {
+            guard let touchHandler, let mapView, mousePressLocation != nil else { return }
+            let location = normalizedMapPoint(point, in: mapView)
+            mousePressLocation = location
+            touchHandler.onTouchEvent([location].asMCTouchEvent(scale: contentScale(for: mapView), action: .MOVE))
+        }
 
-            switch panGestureRecognizer.state {
-                case .began:
-                    let te = touches.asMCTouchEvent(scale: contentScale, action: .DOWN)
-                    touchHandler.onTouchEvent(te)
-                case .changed:
-                    let te = touches.asMCTouchEvent(scale: contentScale, action: .MOVE)
-                    touchHandler.onTouchEvent(te)
-                case .ended:
-                    let te = touches.asMCTouchEvent(scale: contentScale, action: .UP)
-                    touchHandler.onTouchEvent(te)
-                case .failed, .cancelled:
-                    let te = touches.asMCTouchEvent(scale: contentScale, action: .CANCEL)
-                    touchHandler.onTouchEvent(te)
-                default:
-                    break
-            }
+        func handleMouseUp(point: CGPoint) {
+            guard let touchHandler, let mapView, mousePressLocation != nil else { return }
+            mousePressLocation = nil
+            touchHandler.onTouchEvent([normalizedMapPoint(point, in: mapView)].asMCTouchEvent(scale: contentScale(for: mapView), action: .UP))
         }
 
         func handleMagnification(magnificationGestureRecognizer: NSMagnificationGestureRecognizer) {
@@ -251,15 +259,6 @@ open class MCMapViewTouchHandler: NSObject {
                 touchAction: .SCROLL
             )
             touchHandler.onTouchEvent(event)
-        }
-
-        func handleClick(point: CGPoint) {
-            guard let touchHandler, let mapView else { return }
-            let contentScale = Float(MCDisplayMetrics.nativeScale(for: mapView as? MTKView))
-            let normalizedPoint = normalizedMapPoint(point, in: mapView)
-            let touches = [normalizedPoint]
-            touchHandler.onTouchEvent(touches.asMCTouchEvent(scale: contentScale, action: .DOWN))
-            touchHandler.onTouchEvent(touches.asMCTouchEvent(scale: contentScale, action: .UP))
         }
     #endif
 }
